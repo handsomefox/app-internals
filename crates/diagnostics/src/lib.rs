@@ -73,7 +73,7 @@ fn log_name(prefix: &str, date: &str) -> String {
 }
 
 fn today() -> String {
-    jiff::Zoned::now().strftime("%Y-%m-%d").to_string()
+    jiff::ZonedDateTime::now().strftime("%Y-%m-%d").to_string()
 }
 
 /// Whether `name` is one of the files [`log_name`] makes for `prefix`:
