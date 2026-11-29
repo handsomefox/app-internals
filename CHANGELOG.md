@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.1
+
+- Require jiff 1.0.2. An app that depends on jiff directly must move to 1.0 with this release, or it links two copies. No public API changes.
+- Build with Rust 1.100.1.
+- Check the crates with `handsomefox/app-workflows` 0.2.1.
+
 ## 0.3.0
 
 - Check the downloaded `SHA256SUMS` against the digest GitHub records for it, as the archive already was. A mismatch fails the download with `Error::ChecksumMismatch`. A release whose `SHA256SUMS` digest cannot be read is not offered, as with the archive.
