@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.0
+
+- Add `app-autostart` for optional per-user startup on Windows. Apps can detect moved copies and unrecognized commands before changing a registration. Existing crates keep their APIs.
+
 ## 0.3.1
 
 - Require jiff 1.0.2. An app that depends on jiff directly must move to 1.0 with this release, or it links two copies. No public API changes.

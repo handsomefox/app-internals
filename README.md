@@ -10,6 +10,7 @@ Rust crates that these desktop apps share, so none of them keeps its own copy:
 - [osu!lazer Cleaner](https://github.com/handsomefox/osu-lazer-cleaner)
 - [Windows Cleaner](https://github.com/handsomefox/win-cleaner)
 - [Windows Toolkit](https://github.com/handsomefox/win-toolkit)
+- [Tray Battery](https://github.com/handsomefox/tray-battery)
 
 | Crate | Folder | What it does |
 | --- | --- | --- |
@@ -19,6 +20,7 @@ Rust crates that these desktop apps share, so none of them keeps its own copy:
 | `app-folders` | `crates/folders` | The Windows known folders, with an environment fallback, the app's own data folder, and opening a folder in the system file manager. |
 | `app-process` | `crates/process` | Whether a process with a given executable name is running. It finds processes by name only and never opens a handle to one. |
 | `app-instance` | `crates/instance` | One running copy per app. A second launch brings the first copy's window to the front and exits. |
+| `app-autostart` | `crates/autostart` | Registers the current executable at Windows sign-in for this user. |
 | `app-elevation` | `crates/elevation` | Starts a program with administrator rights through the UAC prompt, and waits for its exit code. |
 | `app-paths` | `crates/paths` | Whether a path lies strictly inside a trusted folder with no link on the way, and whether two folders overlap once links are followed. |
 
@@ -47,14 +49,15 @@ Add the crates from this repository, pinned to a tag. Every crate an app uses ta
 
 ```toml
 [dependencies]
-app-update = { git = "https://github.com/handsomefox/app-internals", tag = "v0.3.1", version = "=0.3.1" }
-app-update-ui = { git = "https://github.com/handsomefox/app-internals", tag = "v0.3.1", version = "=0.3.1" }
-app-diagnostics = { git = "https://github.com/handsomefox/app-internals", tag = "v0.3.1", version = "=0.3.1" }
-app-folders = { git = "https://github.com/handsomefox/app-internals", tag = "v0.3.1", version = "=0.3.1" }
-app-process = { git = "https://github.com/handsomefox/app-internals", tag = "v0.3.1", version = "=0.3.1" }
-app-instance = { git = "https://github.com/handsomefox/app-internals", tag = "v0.3.1", version = "=0.3.1" }
-app-elevation = { git = "https://github.com/handsomefox/app-internals", tag = "v0.3.1", version = "=0.3.1" }
-app-paths = { git = "https://github.com/handsomefox/app-internals", tag = "v0.3.1", version = "=0.3.1" }
+app-update = { git = "https://github.com/handsomefox/app-internals", tag = "v0.4.0", version = "=0.4.0" }
+app-update-ui = { git = "https://github.com/handsomefox/app-internals", tag = "v0.4.0", version = "=0.4.0" }
+app-diagnostics = { git = "https://github.com/handsomefox/app-internals", tag = "v0.4.0", version = "=0.4.0" }
+app-folders = { git = "https://github.com/handsomefox/app-internals", tag = "v0.4.0", version = "=0.4.0" }
+app-process = { git = "https://github.com/handsomefox/app-internals", tag = "v0.4.0", version = "=0.4.0" }
+app-instance = { git = "https://github.com/handsomefox/app-internals", tag = "v0.4.0", version = "=0.4.0" }
+app-autostart = { git = "https://github.com/handsomefox/app-internals", tag = "v0.4.0", version = "=0.4.0" }
+app-elevation = { git = "https://github.com/handsomefox/app-internals", tag = "v0.4.0", version = "=0.4.0" }
+app-paths = { git = "https://github.com/handsomefox/app-internals", tag = "v0.4.0", version = "=0.4.0" }
 ```
 
 Start logging first, so a failure while the window opens still reaches the log:
@@ -135,3 +138,16 @@ CI runs the tests and Clippy on Ubuntu and Windows, plus `cargo machete`, `cargo
 ## License
 
 Licensed under the [Apache License, Version 2.0](LICENSE). See [NOTICE](NOTICE).
+
+## Start with Windows
+
+Read `app_autostart::Entry::read("example-app")` each time the user opens the menu. Use a unique, stable ID. This is a case-insensitive value name under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. Reading it never creates a registration.
+
+| Status | Action |
+| --- | --- |
+| Missing | Offer to enable startup. |
+| Registered | Show a check mark. Disable removes this copy's entry. |
+| OtherLocation(path) | Show the old path and ask before enabling this copy instead. |
+| Conflict | Leave the entry alone. It may belong to another program. |
+
+The write methods consume the snapshot and recheck the entry before changing it. The registry does not make that read and write atomic. Handle errors and reread after a change. Only quoted absolute executable paths without arguments are supported. The command including its terminator must fit in 260 UTF-16 units. Windows policy and Startup Apps may still prevent a registered app from launching. Other platforms return `Error::Unsupported`.

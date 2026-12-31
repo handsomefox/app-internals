@@ -1,0 +1,17 @@
+[package]
+name = "app-autostart"
+description = "Per-user Windows sign-in registration for the running desktop app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = ["Win32_System_Registry"] }
+
+[lints]
+workspace = true
