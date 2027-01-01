@@ -11,6 +11,7 @@ Rust crates that these desktop apps share, so none of them keeps its own copy:
 - [Windows Cleaner](https://github.com/handsomefox/win-cleaner)
 - [Windows Toolkit](https://github.com/handsomefox/win-toolkit)
 - [Tray Battery](https://github.com/handsomefox/tray-battery)
+- [nogimate](https://github.com/handsomefox/nogimate)
 
 | Crate | Folder | What it does |
 | --- | --- | --- |
@@ -49,15 +50,15 @@ Add the crates from this repository, pinned to a tag. Every crate an app uses ta
 
 ```toml
 [dependencies]
-app-update = { git = "https://github.com/handsomefox/app-internals", tag = "v0.4.0", version = "=0.4.0" }
-app-update-ui = { git = "https://github.com/handsomefox/app-internals", tag = "v0.4.0", version = "=0.4.0" }
-app-diagnostics = { git = "https://github.com/handsomefox/app-internals", tag = "v0.4.0", version = "=0.4.0" }
-app-folders = { git = "https://github.com/handsomefox/app-internals", tag = "v0.4.0", version = "=0.4.0" }
-app-process = { git = "https://github.com/handsomefox/app-internals", tag = "v0.4.0", version = "=0.4.0" }
-app-instance = { git = "https://github.com/handsomefox/app-internals", tag = "v0.4.0", version = "=0.4.0" }
-app-autostart = { git = "https://github.com/handsomefox/app-internals", tag = "v0.4.0", version = "=0.4.0" }
-app-elevation = { git = "https://github.com/handsomefox/app-internals", tag = "v0.4.0", version = "=0.4.0" }
-app-paths = { git = "https://github.com/handsomefox/app-internals", tag = "v0.4.0", version = "=0.4.0" }
+app-update = { git = "https://github.com/handsomefox/app-internals", tag = "v0.5.0", version = "=0.5.0" }
+app-update-ui = { git = "https://github.com/handsomefox/app-internals", tag = "v0.5.0", version = "=0.5.0" }
+app-diagnostics = { git = "https://github.com/handsomefox/app-internals", tag = "v0.5.0", version = "=0.5.0" }
+app-folders = { git = "https://github.com/handsomefox/app-internals", tag = "v0.5.0", version = "=0.5.0" }
+app-process = { git = "https://github.com/handsomefox/app-internals", tag = "v0.5.0", version = "=0.5.0" }
+app-instance = { git = "https://github.com/handsomefox/app-internals", tag = "v0.5.0", version = "=0.5.0" }
+app-autostart = { git = "https://github.com/handsomefox/app-internals", tag = "v0.5.0", version = "=0.5.0" }
+app-elevation = { git = "https://github.com/handsomefox/app-internals", tag = "v0.5.0", version = "=0.5.0" }
+app-paths = { git = "https://github.com/handsomefox/app-internals", tag = "v0.5.0", version = "=0.5.0" }
 ```
 
 Start logging first, so a failure while the window opens still reaches the log:

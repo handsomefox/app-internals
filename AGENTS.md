@@ -10,9 +10,9 @@ Each shared feature gets its own crate under `crates/`, named for what it does: 
 
 `app-update-ui` is the only crate that may depend on egui. The others must build without a GUI, because Save Guard's core builds with `--no-default-features`.
 
-## Five apps install through `app-update`
+## Every app installs through `app-update`
 
-DLSS Updater, Elden Ring Save Guard, osu!lazer Cleaner, Windows Cleaner, and Windows Toolkit each depend on these crates, pinned to a tag. Every installed copy of those apps updates through `app-update`. A bug there can strand every user on a version that cannot install the fix, and only a manual download gets them out. Change it conservatively.
+DLSS Updater, Elden Ring Save Guard, osu!lazer Cleaner, Windows Cleaner, Windows Toolkit, Tray Battery, and nogimate each depend on these crates, pinned to a tag. Every installed copy of those apps updates through `app-update`. A bug there can strand every user on a version that cannot install the fix, and only a manual download gets them out. Change it conservatively.
 
 ## Do not break the release contract
 
@@ -30,15 +30,15 @@ The folder an app passes to `app_folders::app_data_dir` holds its users' data, b
 
 ## The public API
 
-The apps call these crates' public API directly. A change to a `pub` signature or to observable behaviour needs a matching change in all five apps, released together. Prefer private changes.
+The apps call these crates' public API directly. A change to a `pub` signature or to observable behaviour needs a matching change in every app that calls it, released together. Prefer private changes.
 
 ## Dependencies
 
 Version requirements in the root `Cargo.toml` are minimums, not exact `=` pins. That departs from the apps' rule of pinning everything exactly, on purpose. The apps pin every dependency with `=` and commit their `Cargo.lock`, so the versions they build with are still exact. Exact pins here would make every dependency bump in an app fail until this repository released first.
 
-Keep the feature lists exactly as they are. Each app links one copy of every dependency, and a feature added here turns on in all five apps. `reqwest` must keep `rustls-no-provider`, with `ring` selected through the direct `rustls` dependency.
+Keep the feature lists exactly as they are. Each app links one copy of every dependency, and a feature added here turns on in every app. `reqwest` must keep `rustls-no-provider`, with `ring` selected through the direct `rustls` dependency.
 
-`egui` and `windows-sys` must resolve to the version every app already locks, or an app builds two copies and the egui types stop matching. To move an app to a new egui minor version, release a version of this repository that requires it first, then move all five apps together.
+`egui` and `windows-sys` must resolve to the version every app already locks, or an app builds two copies and the egui types stop matching. To move an app to a new egui minor version, release a version of this repository that requires it first, then move all the apps that use egui together.
 
 ## Tests
 
@@ -53,7 +53,7 @@ CI cannot reach a real release or a real window. Before you tag a change, run a 
 1. Add a `## <version>` section to `CHANGELOG.md`, and set `version` in `[workspace.package]` and the `app-instance` and `app-update` entries in `[workspace.dependencies]` to match.
 2. Push to `main` and wait for green CI.
 3. Push an annotated `v<version>` tag on that commit, and create a GitHub release from the changelog section.
-4. In each of the five apps, bump the `tag` and `version` of every crate from here, under one commit subject shared by all five, with Windows Toolkit first. Release each app as usual.
+4. In each app, bump the `tag` and `version` of every crate from here, under one commit subject shared by all of them, with Windows Toolkit first. Release each app as usual.
 
 ## CI
 
