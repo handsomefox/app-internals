@@ -20,7 +20,7 @@ Rust crates that these desktop apps share, so none of them keeps its own copy:
 | `app-folders` | `crates/folders` | The Windows known folders, with an environment fallback, the app's own data folder, and opening a folder in the system file manager. |
 | `app-process` | `crates/process` | Whether a process with a given executable name is running. It finds processes by name only and never opens a handle to one. |
 | `app-instance` | `crates/instance` | One running copy per app. A second launch brings the first copy's window to the front and exits. |
-| `app-autostart` | `crates/autostart` | Registers the current executable at Windows sign-in for this user. |
+| `app-autostart` | `crates/autostart` | Starts the app when its user signs in to Windows, as a setting that the user turns on. |
 | `app-elevation` | `crates/elevation` | Starts a program with administrator rights through the UAC prompt, and waits for its exit code. |
 | `app-paths` | `crates/paths` | Whether a path lies strictly inside a trusted folder with no link on the way, and whether two folders overlap once links are followed. |
 
@@ -121,6 +121,21 @@ app_update::restart_if_requested()?;
 
 `app-update-ui` draws the dialog's content inside the app's own window, through a `Look` that the app implements for its colors, spacing, icons, and buttons. The app runs the `Action` it returns with `app_update_ui::apply`.
 
+To offer "Start with Windows", read the status each time the setting comes into view, and change it only when the user asks:
+
+```rust
+let autostart = app_autostart::Autostart::new("win-toolkit")?;
+match autostart.status()? {
+    Status::Off => autostart.enable()?,
+    Status::On => autostart.disable()?,
+    Status::OtherCopy(path) if confirm_replacing(&path) => autostart.replace_other_copy()?,
+    Status::TurnedOffInWindows => open_startup_settings(),
+    Status::OtherCopy(_) | Status::Foreign => {}
+}
+```
+
+The crate's documentation covers what each status means.
+
 ## Test an update by hand
 
 Debug builds read `APP_UPDATE_PRETEND_VERSION` as the running version. Run a debug build with it set to an older version, and the current release counts as newer, so the download, verification, swap, and restart run against real release assets. Release builds ignore the variable.
@@ -138,16 +153,3 @@ CI runs the tests and Clippy on Ubuntu and Windows, plus `cargo machete`, `cargo
 ## License
 
 Licensed under the [Apache License, Version 2.0](LICENSE). See [NOTICE](NOTICE).
-
-## Start with Windows
-
-Read `app_autostart::Entry::read("example-app")` each time the user opens the menu. Use a unique, stable ID. This is a case-insensitive value name under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. Reading it never creates a registration.
-
-| Status | Action |
-| --- | --- |
-| Missing | Offer to enable startup. |
-| Registered | Show a check mark. Disable removes this copy's entry. |
-| OtherLocation(path) | Show the old path and ask before enabling this copy instead. |
-| Conflict | Leave the entry alone. It may belong to another program. |
-
-The write methods consume the snapshot and recheck the entry before changing it. The registry does not make that read and write atomic. Handle errors and reread after a change. Only quoted absolute executable paths without arguments are supported. The command including its terminator must fit in 260 UTF-16 units. Windows policy and Startup Apps may still prevent a registered app from launching. Other platforms return `Error::Unsupported`.

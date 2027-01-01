@@ -1,141 +1,185 @@
-//! Register the running executable for the current user's Windows sign-in.
+//! Starting the app when its user signs in to Windows, as an opt-in setting.
 //!
-//! Use a stable, unique ID across versions. Read a fresh [`Entry`] when opening
-//! the settings UI. Only change it in response to an explicit user action.
-//! Registration describes the Run value. Windows Startup Apps and system
-//! policy can still prevent execution. This crate never overrides either.
+//! [`Autostart`] manages one value, named after the app, under the current
+//! user's `Run` registry key. Nothing is cached: each method looks at the
+//! registry again, because the user can change the entry in Windows Settings
+//! or start another copy of the app at any time. Read [`Autostart::status`]
+//! whenever the setting comes into view.
 //!
 //! ```no_run
-//! use app_autostart::{Entry, Status};
-//! let entry = Entry::read("example-app")?;
-//! if entry.status() == &Status::Missing {
-//!     // Only after the user requests startup.
-//!     entry.enable()?;
+//! use app_autostart::{Autostart, Status};
+//!
+//! let autostart = Autostart::new("win-toolkit")?;
+//! // In response to the user's click, never on the app's own initiative:
+//! match autostart.status()? {
+//!     Status::Off => autostart.enable()?,
+//!     Status::On => autostart.disable()?,
+//!     // Ask first, and show the path. It may be a second copy in use.
+//!     Status::OtherCopy(_path) => autostart.replace_other_copy()?,
+//!     // Only the user can turn these on: open `ms-settings:startupapps`.
+//!     Status::TurnedOffInWindows => {}
+//!     Status::Foreign => {}
 //! }
 //! # Ok::<(), app_autostart::Error>(())
 //! ```
+//!
+//! # What counts as the app's own entry
+//!
+//! The crate writes the full path of the running executable in quotes, without
+//! arguments, and recognizes only that form. A quoted path to an executable
+//! with the same file name in another folder is [`Status::OtherCopy`]. The user
+//! moved the app, or has two copies. Anything else is [`Status::Foreign`], and
+//! no method changes it.
 
+use std::io;
 use std::path::PathBuf;
 
 #[cfg(windows)]
-mod windows;
+mod registry;
 
-/// State of the named Run value at the time of the read.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum Status {
-    /// No registration.
-    Missing,
-    /// Exactly the quoted current executable, without arguments.
-    Registered,
-    /// A quoted absolute path with the same executable name in another location.
-    /// This could be a second installed copy. Ask before replacing it.
-    OtherLocation(PathBuf),
-    /// A different program, arguments, unsupported type or malformed data.
-    Conflict,
+/// Off Windows, [`Autostart::new`] fails, so no entry ever exists.
+#[cfg(not(windows))]
+mod registry {
+    use super::{Error, Status};
+
+    #[derive(Debug)]
+    pub(super) enum Entry {}
+
+    impl Entry {
+        pub(super) fn status(&self) -> Result<Status, Error> {
+            match *self {}
+        }
+
+        pub(super) fn write(&self) -> Result<(), Error> {
+            match *self {}
+        }
+
+        pub(super) fn remove(&self) -> Result<(), Error> {
+            match *self {}
+        }
+    }
 }
 
-/// Failure to inspect or change a registration.
+/// The `Run` value names that other tools show are file names or product names.
+/// This is far above either.
+const MAX_ID_LEN: usize = 200;
+
+/// What Windows does with the app at the next sign-in.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Status {
+    /// There is no entry.
+    Off,
+    /// Windows starts this executable.
+    On,
+    /// The entry is there, but the user turned it off in Windows Settings or
+    /// Task Manager. Windows keeps that choice apart from the entry, and
+    /// neither [`Autostart::enable`] nor [`Autostart::disable`] changes it.
+    TurnedOffInWindows,
+    /// Windows starts the same executable in another folder.
+    OtherCopy(PathBuf),
+    /// The value holds a command that this crate did not write.
+    Foreign,
+}
+
+/// Why a status could not be read or changed.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("Use an ID of 1–200 ASCII letters, digits, dots, underscores or hyphens.")]
-    InvalidId,
-    #[error("Sign-in registration is only supported on Windows.")]
+    /// The app ID is empty, too long, or has a character outside the set.
+    #[error("{0:?} cannot name a startup entry: use 1 to 200 letters, digits, or any of . _ -")]
+    InvalidId(String),
+    /// Windows ignores a `Run` command longer than 260 characters.
+    #[error("the path {0} is too long for a startup entry")]
+    PathTooLong(PathBuf),
+    /// The entry names another copy, or a command that is not the app's.
+    #[error("the startup entry belongs to another program")]
+    NotOurs,
+    #[error("starting at sign-in is only available on Windows")]
     Unsupported,
-    #[error("The executable path cannot fit in a quoted Windows Run command.")]
-    InvalidPath,
-    #[error("The startup entry belongs to another command. It was left unchanged.")]
-    Conflict,
-    #[error("The startup entry changed. Reopen the menu and try again.")]
-    Changed,
-    #[error("Could not access the startup entry: {0}")]
-    System(#[from] std::io::Error),
+    #[error("could not access the startup entry: {0}")]
+    Io(#[from] io::Error),
 }
 
-/// Snapshot for one application ID. Changes consume it so callers must reread
-/// the registration before making another decision.
+/// The startup entry of the running executable.
 #[derive(Debug)]
-pub struct Entry {
-    status: Status,
-    #[cfg(windows)]
-    registration: windows::Registration,
+pub struct Autostart {
+    entry: registry::Entry,
 }
 
-impl Entry {
-    /// Inspect the current user's Run entry without creating a key or value.
+impl Autostart {
+    /// Names the entry. Use the same ID in every version of the app, or an
+    /// update leaves the old entry behind. This does not touch the registry.
     ///
     /// # Errors
-    /// Rejects invalid IDs, unsupported platforms and system errors.
-    pub fn read(id: &str) -> Result<Self, Error> {
-        if !(1..=200).contains(&id.len())
-            || !id
+    ///
+    /// Fails for an ID that is not 1 to 200 ASCII letters, digits, dots,
+    /// underscores, or hyphens, and on systems other than Windows.
+    pub fn new(app_id: &str) -> Result<Self, Error> {
+        let is_valid = (1..=MAX_ID_LEN).contains(&app_id.len())
+            && app_id
                 .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
-        {
-            return Err(Error::InvalidId);
+                .all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte));
+        if !is_valid {
+            return Err(Error::InvalidId(app_id.to_owned()));
         }
         #[cfg(windows)]
-        {
-            let registration = windows::Registration::new(id, std::env::current_exe()?);
-            Ok(Self {
-                status: registration.read()?,
-                registration,
-            })
-        }
+        return Ok(Self {
+            entry: registry::Entry::new(
+                registry::CURRENT_VERSION,
+                app_id,
+                std::env::current_exe()?,
+            ),
+        });
         #[cfg(not(windows))]
         Err(Error::Unsupported)
     }
 
-    /// The observed registration, independent of Windows startup policy.
-    #[must_use]
-    pub fn status(&self) -> &Status {
-        &self.status
+    /// # Errors
+    ///
+    /// Fails when the registry cannot be read.
+    pub fn status(&self) -> Result<Status, Error> {
+        self.entry.status()
     }
 
-    /// Register this copy. For [`Status::OtherLocation`], obtain confirmation
-    /// from the user first. Rechecks the snapshot immediately before writing.
+    /// Adds the entry. Does nothing if this executable already has one.
     ///
     /// # Errors
-    /// Returns an error on conflict, changed state, excessive length or OS failure.
-    pub fn enable(self) -> Result<(), Error> {
-        self.apply(true)
+    ///
+    /// Fails with [`Error::NotOurs`] if the entry names anything else, and when
+    /// the registry cannot be changed.
+    pub fn enable(&self) -> Result<(), Error> {
+        match self.status()? {
+            Status::Off => self.entry.write(),
+            Status::On | Status::TurnedOffInWindows => Ok(()),
+            Status::OtherCopy(_) | Status::Foreign => Err(Error::NotOurs),
+        }
     }
 
-    /// Remove only this copy's registration. Missing entries are a no-op.
+    /// Like [`enable`](Self::enable), but also takes the entry over from
+    /// another copy. Ask the user first.
     ///
     /// # Errors
-    /// Returns an error on conflict, changed state or OS failure.
-    pub fn disable(self) -> Result<(), Error> {
-        self.apply(false)
-    }
-
-    fn apply(self, enabled: bool) -> Result<(), Error> {
-        #[cfg(windows)]
-        return self.registration.apply(&self.status, enabled);
-        #[cfg(not(windows))]
-        {
-            let _ = (self, enabled);
-            Err(Error::Unsupported)
+    ///
+    /// Fails with [`Error::NotOurs`] on [`Status::Foreign`], and when the
+    /// registry cannot be changed.
+    pub fn replace_other_copy(&self) -> Result<(), Error> {
+        match self.status()? {
+            Status::OtherCopy(_) => self.entry.write(),
+            _ => self.enable(),
         }
     }
-}
 
-#[cfg(any(windows, test))]
-fn change(before: &Status, now: &Status, enable: bool) -> Result<bool, Error> {
-    // Path equality normalizes separators and dot components. Compare the
-    // exact command the user approved, even for another installation.
-    let unchanged = match (before, now) {
-        (Status::OtherLocation(a), Status::OtherLocation(b)) => a.as_os_str() == b.as_os_str(),
-        _ => before == now,
-    };
-    if !unchanged {
-        return Err(Error::Changed);
-    }
-    match (now, enable) {
-        (Status::Missing | Status::OtherLocation(_), true) | (Status::Registered, false) => {
-            Ok(true)
+    /// Removes this executable's entry. Does nothing if there is none.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::NotOurs`] if the entry names anything else, and when
+    /// the registry cannot be changed.
+    pub fn disable(&self) -> Result<(), Error> {
+        match self.status()? {
+            Status::Off => Ok(()),
+            Status::On | Status::TurnedOffInWindows => self.entry.remove(),
+            Status::OtherCopy(_) | Status::Foreign => Err(Error::NotOurs),
         }
-        (Status::Missing, false) | (Status::Registered, true) => Ok(false),
-        _ => Err(Error::Conflict),
     }
 }
 
@@ -144,80 +188,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn validates_before_accessing_registry() {
-        for id in ["", "a\0b", "a/b", "a b", &"x".repeat(201)] {
-            assert!(matches!(Entry::read(id), Err(Error::InvalidId)));
-        }
-        #[cfg(not(windows))]
-        assert!(matches!(
-            Entry::read("example.app-1_2"),
-            Err(Error::Unsupported)
-        ));
-    }
-
-    #[test]
-    fn changes_only_the_observed_registration() {
-        use Status::{Conflict, Missing, OtherLocation, Registered};
-        let other = OtherLocation("old".into());
-        for (state, enabled) in [(&Missing, false), (&Registered, true)] {
-            assert!(!change(state, state, enabled).unwrap());
-            assert!(change(state, state, !enabled).unwrap());
-        }
-        assert!(change(&other, &other, true).unwrap());
-        assert!(matches!(
-            change(&other, &other, false),
-            Err(Error::Conflict)
-        ));
-        assert!(matches!(
-            change(&other, &OtherLocation("./old".into()), true),
-            Err(Error::Changed)
-        ));
-        for enable in [true, false] {
-            assert!(matches!(
-                change(&Conflict, &Conflict, enable),
-                Err(Error::Conflict)
-            ));
-            assert!(matches!(
-                change(&Registered, &other, enable),
-                Err(Error::Changed)
-            ));
-        }
-    }
-}
-
-#[cfg(all(windows, test))]
-mod windows_tests {
-    use super::{
-        Status,
-        windows::{classify, command},
-    };
-    use std::path::Path;
-
-    #[test]
-    fn quoted_paths_only() {
-        let exe = Path::new(r"C:\My Apps\батарея.exe");
-        let value = command(exe).unwrap();
-        assert_eq!(classify(exe, &value), Status::Registered);
-        assert_eq!(classify(exe, &value[..value.len() - 1]), Status::Conflict);
-        let old = Path::new(r"D:\old\батарея.exe");
-        assert_eq!(
-            classify(exe, &command(old).unwrap()),
-            Status::OtherLocation(old.into())
-        );
-        for bad in [
-            r#""батарея.exe""#,
-            r#""C:\tool.exe""#,
-            r#""C:\tool.exe" "D:\батарея.exe""#,
-            "\"C:\\a\0b\\батарея.exe\"",
-        ] {
-            assert_eq!(
-                classify(exe, &bad.encode_utf16().chain([0]).collect::<Vec<_>>()),
-                Status::Conflict
+    fn an_id_must_be_a_plain_name() {
+        let too_long = "x".repeat(MAX_ID_LEN + 1);
+        for id in ["", "a b", r"a\b", "a\0b", "é", &too_long] {
+            assert!(
+                matches!(Autostart::new(id), Err(Error::InvalidId(rejected)) if rejected == id),
+                "{id:?}"
             );
         }
-        for n in [254, 255] {
-            let path = format!("C:\\{}", "x".repeat(n));
-            assert_eq!(command(Path::new(&path)).is_ok(), n == 254);
-        }
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn other_systems_are_unsupported() {
+        assert!(matches!(
+            Autostart::new("win-toolkit"),
+            Err(Error::Unsupported)
+        ));
     }
 }
