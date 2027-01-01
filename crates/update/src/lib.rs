@@ -659,7 +659,12 @@ impl Client {
         // reqwest's `rustls-no-provider` leaves the crypto provider to the
         // application. Installing one is idempotent; an error only means
         // another client in this process installed one first.
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        #[expect(
+            deprecated,
+            reason = "ring lacks post-quantum key exchange, which GitHub does not require, and the alternative needs a C toolchain in every app's build"
+        )]
+        let provider = rustls::crypto::ring::default_provider();
+        let _ = provider.install_default();
         let http = reqwest::blocking::Client::builder()
             .user_agent(format!("{}/{}", app.bin, app.version))
             .connect_timeout(Duration::from_secs(20))
