@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.0
+
+- Replace `app_autostart::Entry` with `Autostart`. `status` reads the registry on each call, and `enable`, `disable`, and `replace_other_copy` check it again before they change anything, so an app no longer has to read an entry again after each change. An app that uses 0.4.0 must move to the new calls.
+- Report `Status::TurnedOffInWindows` when the user turned the entry off in Windows Settings or Task Manager. Before, such an entry looked the same as one that Windows starts.
+- Recognize the app's own startup entry when its path differs only in case.
+- Require egui 0.38.1. An app must move to egui 0.38 with this release, or its egui types do not match.
+- Require jiff 1.1.1, rustls 0.23.49, windows-sys 0.101, and zip 9.9.0.
+
 ## 0.4.0
 
 - Add `app-autostart` for optional per-user startup on Windows. Apps can detect moved copies and unrecognized commands before changing a registration. Existing crates keep their APIs.
