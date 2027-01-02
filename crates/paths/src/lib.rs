@@ -62,9 +62,11 @@ pub fn is_link(metadata: &fs::Metadata) -> bool {
     metadata.file_type().is_symlink() || is_reparse_point(metadata)
 }
 
-/// Whether `path` lies strictly inside one of `roots`, never a root itself,
-/// and no existing folder between that root and `path`, or `path` itself, is
-/// a link.
+/// Whether `path` lies strictly inside one of `roots`, and no existing folder
+/// between that root and `path`, or `path` itself, is a link.
+///
+/// A path that is one of `roots`, or holds one, always fails. That covers a
+/// root inside another root, as `AppData\Local` is inside the user profile.
 ///
 /// A missing folder on the way passes, because nothing below it can exist
 /// yet. Call this again immediately before touching the path. A folder whose
@@ -79,13 +81,18 @@ pub fn is_safe_path(path: &Path, roots: &[&Path]) -> bool {
     let Some(target) = Strict::new(path) else {
         return false;
     };
+    let roots: Vec<Strict> = roots.iter().filter_map(|root| Strict::new(root)).collect();
+    if roots
+        .iter()
+        .any(|root| root.key.depth_below(&target.key).is_some())
+    {
+        return false;
+    }
     roots.iter().any(|root| {
-        Strict::new(root).is_some_and(|root| {
-            target
-                .key
-                .depth_below(&root.key)
-                .is_some_and(|depth| depth > 0 && no_links_below(&target.path, depth))
-        })
+        target
+            .key
+            .depth_below(&root.key)
+            .is_some_and(|depth| no_links_below(&target.path, depth))
     })
 }
 
@@ -450,6 +457,23 @@ mod tests {
         assert!(!is_safe_path(&root, &[&root]));
         assert!(!is_safe_path(&abs("/home/user/appdata/"), &[&root]));
         assert!(!is_safe_path(&abs("/home/user/appdata/."), &[&root]));
+    }
+
+    #[test]
+    fn a_root_inside_another_root_is_never_safe() {
+        let profile = abs("/home/user");
+        let local = abs("/home/user/appdata/local");
+        for roots in [[&*profile, &*local], [&*local, &*profile]] {
+            assert!(!is_safe_path(&local, &roots), "the inner root itself");
+            assert!(
+                !is_safe_path(&abs("/home/user/appdata"), &roots),
+                "a folder that holds the inner root"
+            );
+            assert!(!is_safe_path(&profile, &roots));
+            assert!(is_safe_path(&abs("/home/user/appdata/local/x"), &roots));
+            assert!(is_safe_path(&abs("/home/user/appdata/locallow"), &roots));
+            assert!(is_safe_path(&abs("/home/user/downloads"), &roots));
+        }
     }
 
     #[test]
