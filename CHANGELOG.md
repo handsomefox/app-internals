@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.1
+
+- Reject a trusted root, and any folder that holds one, in `app_paths::is_safe_path`, even when it lies inside another root. With both the user profile and `AppData\Local` as roots, `AppData\Local` itself and `AppData` used to pass. An app that passes a single root sees no change. No public API changes.
+
 ## 0.5.0
 
 - Replace `app_autostart::Entry` with `Autostart`. `status` reads the registry on each call, and `enable`, `disable`, and `replace_other_copy` check it again before they change anything, so an app no longer has to read an entry again after each change. An app that uses 0.4.0 must move to the new calls.
